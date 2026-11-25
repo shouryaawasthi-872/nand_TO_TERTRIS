@@ -1,14 +1,24 @@
 """
 Hack assembler: .asm -> .hack
+Student : Shourya Awasthi
+Roll No : 2501350073
+K       : 73  (last two digits of roll number)
+
 Usage: python assembler.py Prog.asm
 
-K = 01
-Extra feature: Save labels and variables with their addresses in symbols.txt.
+Extra feature (K mod 3 = 1):
+    For any invalid instruction, print a clear error message with the line
+    number (e.g. "Line 7: invalid instruction") instead of crashing.
+    Assembly continues so that all errors are reported in one run.
 """
 
 import sys
 
-# Binary codes for Hack Assembly computations
+# ---------------------------------------------------------------------------
+# Binary tables
+# ---------------------------------------------------------------------------
+
+# Computation codes for A-based expressions
 COMP = {
     '0': '0101010', '1': '0111111', '-1': '0111010',
     'D': '0001100', 'A': '0110000', '!D': '0001101', '!A': '0110001',
@@ -22,50 +32,62 @@ for k, v in list(COMP.items()):
     if 'A' in k:
         COMP[k.replace('A', 'M')] = '1' + v[1:]
 
-# Add alternative computation expressions
+# Add commutative / alternative spellings
 for a, b in [('A+D', 'D+A'), ('M+D', 'D+M'), ('A&D', 'D&A'),
              ('M&D', 'D&M'), ('A|D', 'D|A'), ('M|D', 'D|M')]:
     COMP[a] = COMP[b]
 
-# Binary codes for jump instructions
+# Jump codes
 JUMP = {
     '': '000', 'JGT': '001', 'JEQ': '010', 'JGE': '011',
     'JLT': '100', 'JNE': '101', 'JLE': '110', 'JMP': '111'
 }
 
-# Predefined Hack computer symbols and memory addresses
+# Predefined symbols
 SYMBOLS = {
     'SP': 0, 'LCL': 1, 'ARG': 2, 'THIS': 3, 'THAT': 4,
     'SCREEN': 16384, 'KBD': 24576
 }
-
-# Define R0 to R15 register symbols
 for i in range(16):
     SYMBOLS['R' + str(i)] = i
 
 
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
 def dest_bits(d):
-    """Convert destination into A, D, M binary bits."""
+    """Return 3-bit destination field (A, D, M)."""
     return ('1' if 'A' in d else '0') + \
            ('1' if 'D' in d else '0') + \
            ('1' if 'M' in d else '0')
 
 
 def clean(line):
-    """Remove comments and all whitespace from a line."""
+    """Strip inline comments and all whitespace."""
     line = line.split('//')[0]
     return ''.join(line.split())
 
 
+# ---------------------------------------------------------------------------
+# Assembler
+# ---------------------------------------------------------------------------
+
 def assemble(lines):
-    """Convert Hack Assembly instructions into binary machine code."""
+    """
+    Two-pass assembly.
 
+    Returns (binary_lines, saved_symbols, errors) where errors is a list of
+    strings like "Line N: invalid instruction".
+    """
     symbols = dict(SYMBOLS)
-    program = []
+    program = []          # (original_line_number, cleaned_text)
     saved_symbols = {}
+    errors = []
 
-    # First pass: Identify labels and store their ROM addresses
-    for raw in lines:
+    # --- Pass 1: collect labels -------------------------------------------
+    rom_addr = 0
+    for lineno, raw in enumerate(lines, start=1):
         line = clean(raw)
 
         if not line:
@@ -73,89 +95,96 @@ def assemble(lines):
 
         if line.startswith('(') and line.endswith(')'):
             name = line[1:-1]
-
-            # Save label and its ROM address
-            symbols[name] = len(program)
-            saved_symbols[name] = len(program)
-
+            symbols[name] = rom_addr
+            saved_symbols[name] = rom_addr
         else:
-            program.append(line)
+            program.append((lineno, line))
+            rom_addr += 1
 
-    # Second pass: Convert instructions into 16-bit binary
+    # --- Pass 2: emit binary -----------------------------------------------
     output = []
     next_var = 16
 
-    for line in program:
-        # A-instruction: Starts with @
+    for lineno, line in program:
+        # A-instruction
         if line.startswith('@'):
             value = line[1:]
-
             if value.isdigit():
                 n = int(value)
             else:
-                # Assign RAM addresses to new variables
                 if value not in symbols:
                     symbols[value] = next_var
                     saved_symbols[value] = next_var
                     next_var += 1
-
                 n = symbols[value]
-
             output.append(format(n, '016b'))
 
+        # C-instruction
         else:
-            # C-instruction: Separate dest, comp and jump
             dest, jump = '', ''
             comp = line
 
             if '=' in comp:
                 dest, comp = comp.split('=', 1)
-
             if ';' in comp:
                 comp, jump = comp.split(';', 1)
 
-            # Generate final 16-bit C-instruction
-            output.append(
-                '111' + COMP[comp] + dest_bits(dest) + JUMP[jump]
-            )
+            # Validate comp and jump fields
+            if comp not in COMP:
+                errors.append(f"Line {lineno}: invalid instruction '{line}'")
+                output.append('0' * 16)   # placeholder so line count stays correct
+                continue
 
-    return output, saved_symbols
+            if jump not in JUMP:
+                errors.append(f"Line {lineno}: invalid jump '{jump}'")
+                output.append('0' * 16)
+                continue
 
+            output.append('111' + COMP[comp] + dest_bits(dest) + JUMP[jump])
+
+    return output, saved_symbols, errors
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
 
 def main():
-    # Check command-line arguments
     if len(sys.argv) != 2 or not sys.argv[1].endswith('.asm'):
         print("Usage: python assembler.py Prog.asm")
         sys.exit(1)
 
     path = sys.argv[1]
 
-    # Read the assembly file
     with open(path) as f:
         lines = f.read().splitlines()
 
-    # Assemble the program
-    result, saved_symbols = assemble(lines)
+    result, saved_symbols, errors = assemble(lines)
 
-    # Generate output .hack filename
+    # --- Extra feature (K mod 3 = 1): report errors with line numbers ------
+    if errors:
+        for msg in errors:
+            print(msg, file=sys.stderr)
+        # Still write what we have so the caller can inspect partial output
+        # but signal failure via exit code 1.
+
     out_path = path[:-4] + '.hack'
-
-    # Write binary instructions into the .hack file
     with open(out_path, 'w') as f:
         f.write('\n'.join(result) + '\n')
 
-    # Save labels and variables in symbols.txt
+    # Always save a symbol table for reference
     with open('symbols.txt', 'w') as f:
         f.write("Symbol\tAddress\n")
         f.write("----------------\n")
-
         for name, address in saved_symbols.items():
             f.write(f"{name}\t{address}\n")
 
     print(f"Wrote {len(result)} instructions to {out_path}")
     print("Symbol addresses saved in symbols.txt")
 
+    if errors:
+        sys.exit(1)
 
-# Execute main function when this file runs directly
+
 if __name__ == '__main__':
     main()

@@ -1,6 +1,6 @@
-// Box.asm (K = 01)
-// Box starts at row 1, is 20 rows tall and 4 words (64 pixels) wide.
-// Start address = SCREEN + 32*1 = 16384 + 32 = 16416
+// Box.asm  —  Shourya Awasthi, Roll 2501350073, K = 73
+// Box starts at row 73, is 20 rows tall and 2 words (32 pixels) wide.
+// Start address = SCREEN + 32*73 = 16384 + 2336 = 18720
 
 (LOOP)
     // Check whether any key is pressed
@@ -9,14 +9,14 @@
     @BLACK
     D;JNE
 
-    // If no key is pressed, set color to white
+    // No key pressed: set color to white (0)
     @color
     M=0
     @DRAW
     0;JMP
 
 (BLACK)
-    // If a key is pressed, set color to black
+    // Key pressed: set color to black (-1)
     @color
     M=-1
 
@@ -27,57 +27,57 @@
     @rows
     M=D
 
-    // Set starting screen address to row 1
-    @16416
+    // Set starting screen address to row 73  (SCREEN + 32*73 = 18720)
+    @18720
     D=A
     @addr
     M=D
 
 (ROW)
-    // Each row contains 4 words (64 pixels)
-    @4
+    // Each row spans 2 words (32 pixels)
+    @2
     D=A
     @cols
     M=D
 
-    // Store current row address in p
+    // Store current row start address in p
     @addr
     D=M
     @p
     M=D
 
 (COL)
-    // Get current color
+    // Load color
     @color
     D=M
 
-    // Draw pixels at current screen address
+    // Write color to current pixel word
     @p
     A=M
     M=D
 
-    // Move to next screen word
+    // Advance to next word
     @p
     M=M+1
 
-    // Decrease column counter
+    // Decrement column counter; loop if cols > 0
     @cols
     MD=M-1
     @COL
     D;JGT
 
-    // Move to the next screen row (32 words)
+    // Advance addr by 32 to reach next screen row
     @32
     D=A
     @addr
     M=D+M
 
-    // Decrease row counter
+    // Decrement row counter; loop if rows > 0
     @rows
     MD=M-1
     @ROW
     D;JGT
 
-    // Continuously check keyboard input
+    // Go back to keyboard check
     @LOOP
     0;JMP
